@@ -559,6 +559,34 @@ Gen 2 / Adreno 740 @ 680 MHz, Qualcomm System Vulkan `1.3.128` driver
   close pine needles and inflated culled cutout triangles/shadow time; keep
   `1×1` VRS `<= 52 m` and `kStaticCutoutCell = 160 m`.
 
+## Poco F1 Tuning (Branch `poco-f1`, SD845 / Adreno 630 / Android 10 API 29)
+
+This branch targets a stock Poco F1 (`beryllium`, Snapdragon 845, Adreno 630,
+Android 10, API 29, arm64, 6-8 GB RAM) and changes only Android defaults:
+
+- **Default preset = `low-power`**: 360p internal 3D render (25-40% of 1080p)
+  with CAS upscale + 2x2 VRS, 512px texture cap, mip bias **+1.0** (`soft (+1.0)`),
+  30 fps frame cap, FIFO vsync, and MSAA / SSR / GTAO / shadows / contact
+  shadows / hex-tiling / volumetric fog / clearcoat all **off**.
+- **Turnip default on Adreno**: `Auto` driver preference now stages the bundled
+  Mesa Turnip driver (`assets/drivers/turnip`, Mesa 26.3-devel, a6xx/a7xx
+  Freedreno codegen per `meta.json`) on Adreno KGSL devices, with automatic
+  fallback to the system Vulkan driver if `libadrenotools` fails or the GPU is
+  not Adreno. Explicit `System` and user-imported drivers still win.
+- **Persistent caches**: `vk_pipeline_cache.bin` is stored under
+  `<SHIFT_PLAY_DIR>/cache/` and reloaded/saved across runs; Mesa's single-file
+  shader cache (`MESA_SHADER_CACHE_DIR`, 256 MiB) was already enabled.
+- **Shader dump toggle (debug)**: in-game Settings -> Display -> `shader dump
+  (debug)` is **off** by default in release builds. When enabled it saves
+  `--shader-dump` to `settings.txt` and dumps every SPIR-V module to
+  `shader_dumps/`; leave it off for normal play.
+- **Upstream build fix**: added the two prebuilt shader blobs missing from the
+  repo (`hiz_gen_r32.comp.spv`, `post_composite.vert.spv`) so the Android
+  build no longer fails before compiling.
+
+Performance on SD845 / Adreno 630 is **not measured** and not guaranteed; the
+engine has only been benchmarked on Adreno 740 hardware.
+
 ## Future Stretch Opportunities
 
 1. **ASTC / ETC2 offline texture transcoding cache**:

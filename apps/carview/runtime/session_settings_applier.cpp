@@ -133,7 +133,7 @@ void apply_showroom_graphics(const modern::GraphicsSettings& prev_g, const moder
 void apply_graphics_live(const LiveSettings& ls, const SessionSettingsTargets& t) {
   GraphicsPresetSpec pspec{};
 #ifdef __ANDROID__
-  const std::string eff_preset = ls.preset.empty() ? std::string("smooth-60") : ls.preset;
+  const std::string eff_preset = ls.preset.empty() ? std::string("low-power") : ls.preset;
 #else
   const std::string& eff_preset = ls.preset;
 #endif

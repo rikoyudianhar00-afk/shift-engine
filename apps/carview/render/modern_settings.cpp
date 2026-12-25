@@ -138,7 +138,8 @@ const std::vector<std::string>& graphics_option_names() {
                                                  "--rt-bounces",
                                                  "--rt-spp",
                                                  "--rt-denoise",
-                                                 "--no-rt-denoise"};
+                                                 "--no-rt-denoise",
+                                                 "--shader-dump"};
   return names;
 }
 
@@ -171,6 +172,7 @@ std::vector<std::string> graphics_tokens(const GraphicsSettings& s) {
   if (s.texture_cap != d.texture_cap) add("--texture-cap", std::to_string(int(s.texture_cap)));
   if (std::fabs(s.anisotropy - d.anisotropy) > 0.1f) add("--anisotropy", num(clamp_anisotropy(s.anisotropy)));
   if (std::fabs(s.mip_bias - d.mip_bias) > 1e-3f) add("--mip-bias", num(s.mip_bias));
+  if (s.shader_dump) t.push_back("--shader-dump");
   if (s.model_lod != d.model_lod) add("--model-lod", lod_quality_name(s.model_lod));
   if (s.draw_distance != d.draw_distance) add("--draw-distance", lod_quality_name(s.draw_distance));
   if (s.max_lod != d.max_lod) t.push_back(s.max_lod ? "--max-lod" : "--no-max-lod");
@@ -371,6 +373,8 @@ bool apply_graphics_option(GraphicsSettings& s, const std::vector<std::string>& 
     s.rt_denoise = true;
   else if (a == "--no-rt-denoise")
     s.rt_denoise = false;
+  else if (a == "--shader-dump")
+    s.shader_dump = true;
   else
     return false;
   return true;
@@ -570,6 +574,7 @@ struct PresetDef {
   modern::LodQuality draw_distance;
   modern::TextureCap texture_cap;
   bool max_lod;
+  float mip_bias;
 };
 
 using SQ = modern::SsaoQuality;
@@ -601,7 +606,7 @@ constexpr PresetDef kPresets[] = {
      SP::kOff,   SR::kOff,
      VF::kOff,   kRetailCarDetail,
      kRetailLod, kRetailLod,
-     TC::kFull,  kRetailMaxLod},
+     TC::kFull,  kRetailMaxLod, 0.0f},
     {"ultra",    {"ultra", "best-graphics", nullptr, nullptr},
      false,      4,
      false,      "high",
@@ -612,7 +617,7 @@ constexpr PresetDef kPresets[] = {
      SP::kUltra, SR::kFull,
      VF::kHalf,  true,
      LQ::kUltra, LQ::kUltra,
-     TC::kFull,  true},
+     TC::kFull,  true, 0.0f},
     {"high",       {"high", "quality-60", nullptr, nullptr},
      true,         4,
      false,        "high",
@@ -623,7 +628,7 @@ constexpr PresetDef kPresets[] = {
      SP::kHigh,    SR::kHalf,
      VF::kQuarter, true,
      LQ::kHigh,    LQ::kHigh,
-     TC::kFull,    false},
+     TC::kFull,    false, 0.0f},
     {"medium",    {"medium", nullptr, nullptr, nullptr},
      false,       2,
      false,       "high",
@@ -634,7 +639,7 @@ constexpr PresetDef kPresets[] = {
      SP::kLow,    SR::kOff,
      VF::kOff,    false,
      LQ::kMedium, LQ::kMedium,
-     TC::kFull,   false},
+     TC::kFull,   false, 0.0f},
     {"performance-120",
      {"performance-120", "performance_120", "odin-120", nullptr},
      false,
@@ -656,7 +661,7 @@ constexpr PresetDef kPresets[] = {
      LQ::kMedium,
      LQ::kMedium,
      TC::kFull,
-     false},
+     false, 0.0f},
     {"low",     {"low", "low-spec-60", "balanced-40", nullptr},
      true,      1,
      true,      "low",
@@ -667,7 +672,7 @@ constexpr PresetDef kPresets[] = {
      SP::kLow,  SR::kOff,
      VF::kOff,  false,
      LQ::kLow,  LQ::kLow,
-     TC::kFull, false},
+     TC::kFull, false, 0.0f},
     {"smooth-60", {"smooth-60", "smooth_60", nullptr, nullptr},
      false,       2,
      true,        "low",
@@ -678,7 +683,7 @@ constexpr PresetDef kPresets[] = {
      SP::kOff,    SR::kOff,
      VF::kOff,    false,
      LQ::kMedium, LQ::kHigh,
-     TC::kFull,   false},
+     TC::kFull,   false, 0.0f},
     {"quality-30", {"quality-30", "quality_30", nullptr, nullptr},
      false,        4,
      false,        "low",
@@ -689,7 +694,7 @@ constexpr PresetDef kPresets[] = {
      SP::kLow,     SR::kOff,
      VF::kQuarter, false,
      LQ::kMedium,  LQ::kMedium,
-     TC::kFull,    false},
+     TC::kFull,    false, 0.0f},
     {"low-power", {"low-power", "low_power", "ultra-low-30", "ultra-low"},
      false,       1,
      true,        "off",
@@ -700,7 +705,7 @@ constexpr PresetDef kPresets[] = {
      SP::kOff,    SR::kOff,
      VF::kOff,    false,
      LQ::kLow,    LQ::kLow,
-     TC::kFull,   false},
+     TC::kFull,   false, 1.0f},
 };
 }  // namespace
 
@@ -731,7 +736,7 @@ bool resolve_graphics_preset(std::string_view name, GraphicsPresetSpec& out) {
            def.car_detail,
            def.model_lod,
            def.draw_distance,
-           0.0f,
+           def.mip_bias,
            modern::ShadowDistance::kDefault,
            def.texture_cap,
            def.max_lod};

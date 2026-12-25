@@ -1742,7 +1742,7 @@ public class SetupActivity extends Activity {
         // Custom Vulkan Driver (Mesa Turnip) Card
         LinearLayout gpuCard = makeCard(
                 "Custom Vulkan Driver (Mesa Turnip)",
-                "Optional for Qualcomm Adreno GPUs: import a Turnip libvulkan_freedreno.so or release .zip into state/drivers/turnip/.");
+                "Bundled Mesa Turnip is the default on Qualcomm Adreno (system Vulkan is the fallback). Import a custom libvulkan_freedreno.so or .zip into state/drivers/turnip/ to override.");
 
         mTurnipStatusText = new TextView(this);
         mTurnipStatusText.setText("Active Vulkan driver: System default");
@@ -1772,13 +1772,13 @@ public class SetupActivity extends Activity {
     private void syncSettingsControls() {
         String touch = LauncherSettingsStore.getOrDefault(mSettings, LauncherSettingsStore.KEY_TOUCH_CONTROLS, "auto");
         String steer = LauncherSettingsStore.getOrDefault(mSettings, LauncherSettingsStore.KEY_TOUCH_STEER, "buttons");
-        String fps = LauncherSettingsStore.getOrDefault(mSettings, LauncherSettingsStore.KEY_FPS_CAP, "display");
+        String fps = LauncherSettingsStore.getOrDefault(mSettings, LauncherSettingsStore.KEY_FPS_CAP, "30");
         String vsync = LauncherSettingsStore.getOrDefault(mSettings, LauncherSettingsStore.KEY_VSYNC, "fifo");
         String drv = LauncherSettingsStore.getOrDefault(mSettings, LauncherSettingsStore.KEY_GPU_DRIVER, "auto");
 
         int touchIdx = LauncherSettingsStore.indexOfValue(LauncherSettingsStore.TOUCH_VALUES, touch, 0);
         int steerIdx = LauncherSettingsStore.indexOfValue(LauncherSettingsStore.STEER_VALUES, steer, 0);
-        int fpsIdx = LauncherSettingsStore.indexOfValue(LauncherSettingsStore.FPS_VALUES, fps, 4);
+        int fpsIdx = LauncherSettingsStore.indexOfValue(LauncherSettingsStore.FPS_VALUES, fps, 0);
         int vsyncIdx = LauncherSettingsStore.indexOfValue(LauncherSettingsStore.VSYNC_VALUES, vsync, 0);
         int drvIdx = LauncherSettingsStore.indexOfValue(LauncherSettingsStore.DRIVER_VALUES, drv, 0);
 
@@ -2791,7 +2791,7 @@ public class SetupActivity extends Activity {
         String pref = LauncherSettingsStore.getOrDefault(mSettings, LauncherSettingsStore.KEY_GPU_DRIVER, "auto");
         boolean hasBundled = hasBundledAssetTurnip();
         boolean usingCustomTurnip = mHasTurnip && !"system".equals(pref);
-        boolean usingBundledTurnip = !mHasTurnip && hasBundled && "turnip".equals(pref);
+        boolean usingBundledTurnip = !mHasTurnip && hasBundled && ("turnip".equals(pref) || "auto".equals(pref));
         if (mSummaryDriverVal != null) {
             if ("system".equals(pref)) {
                 mSummaryDriverVal.setText("System Vulkan");
@@ -2812,13 +2812,13 @@ public class SetupActivity extends Activity {
                 mTurnipStatusText.setText("Active Vulkan driver: Custom Mesa Turnip");
                 mTurnipStatusText.setTextColor(COL_SUCCESS);
             } else if (usingBundledTurnip) {
-                mTurnipStatusText.setText("Active Vulkan driver: Mesa Turnip (Bundled APK)");
+                mTurnipStatusText.setText("Active Vulkan driver: Mesa Turnip (Bundled, auto on Adreno)");
                 mTurnipStatusText.setTextColor(COL_SUCCESS);
             } else if (mHasTurnip && "system".equals(pref)) {
                 mTurnipStatusText.setText("Active Vulkan driver: System (Turnip installed, disabled in preference)");
                 mTurnipStatusText.setTextColor(COL_WARNING);
             } else {
-                mTurnipStatusText.setText("Active Vulkan driver: Android System Default (fastest for 4x MSAA)");
+                mTurnipStatusText.setText("Active Vulkan driver: Android System Vulkan (auto fallback)");
                 mTurnipStatusText.setTextColor(COL_TEXT_SECONDARY);
             }
         }
@@ -2826,7 +2826,7 @@ public class SetupActivity extends Activity {
             if (mHasTurnip && !mTurnipPath.isEmpty()) {
                 mTurnipPathText.setText(mTurnipPath);
             } else if (hasBundled) {
-                mTurnipPathText.setText("Bundled Turnip driver available (select Turnip above to enable).");
+                mTurnipPathText.setText("Bundled Mesa Turnip driver (used automatically on Qualcomm Adreno).");
             } else {
                 mTurnipPathText.setText("No custom Turnip .so imported yet.");
             }

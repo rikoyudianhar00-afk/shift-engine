@@ -245,10 +245,12 @@ struct GraphicsSettings {
   static constexpr bool kDefaultDrs = true, kDefaultCarDetail = false, kDefaultMaxLod = false;
   static constexpr float kDefaultAniso = 4.0f;
   static constexpr LodQuality kDefaultLod = LodQuality::kHigh;
+  static constexpr const char* kDefaultPresetName = "low-power";
 #else
   static constexpr bool kDefaultDrs = false, kDefaultCarDetail = true, kDefaultMaxLod = true;
   static constexpr float kDefaultAniso = 16.0f;
   static constexpr LodQuality kDefaultLod = LodQuality::kUltra;
+  static constexpr const char* kDefaultPresetName = "retail";
 #endif
   bool car_detail = kDefaultCarDetail;
   std::string lut;              // file name in the luts folder, empty: none
@@ -259,6 +261,7 @@ struct GraphicsSettings {
   TextureCap texture_cap = TextureCap::kFull;
   float anisotropy = kDefaultAniso;  // 1, 2, 4, 8, 16
   float mip_bias = 0.0f;         // +0.5 soft, 0.0 default, -0.5 sharp, -1.0 sharpest
+  bool shader_dump = false;      // debug: dump SPIR-V modules to disk (off in release defaults)
   LodQuality model_lod = kDefaultLod;
   LodQuality draw_distance = kDefaultLod;
   bool max_lod = kDefaultMaxLod;  // force LOD0 models & full-res textures always

@@ -481,8 +481,8 @@ std::vector<SettingsPage::Row> SettingsPage::build() {
         {"custom", {"--preset", "custom"}}}},
       {"window mode", {{"windowed", {}}, {"fullscreen", {"--fullscreen"}}}},
       {"resolution",
-       {{"auto", {}},
-        {"native (full dpi)", {"--size", "native"}},
+       {{"auto", {}}, {"native (full dpi)", {"--size", "native"}},
+        {"640x360", {"--size", "640x360"}},
         {"960x540", {"--size", "960x540"}},
         {"1280x720", {"--size", "1280x720"}},
         {"1920x1080", {"--size", "1920x1080"}},
@@ -829,6 +829,7 @@ std::vector<SettingsPage::Row> SettingsPage::build() {
 #else
       {"dynamic resolution", {{"off", {}}, {"on", {"--drs"}}}},
 #endif
+      {"shader dump (debug)", {{"off", {}}, {"on", {"--shader-dump"}}}},
       {"texture size",
        {{"full", {}},
         {"1024", {"--texture-cap", "1024"}},
@@ -841,7 +842,7 @@ std::vector<SettingsPage::Row> SettingsPage::build() {
         {"4x", {"--anisotropy", "4"}},
         {"8x", {"--anisotropy", "8"}}}},
       {"texture detail (mip)",
-       {{"default", {}},
+       {{"default", {}}, {"soft (+1.0)", {"--mip-bias", "1"}},
         {"soft (+0.5)", {"--mip-bias", "0.5"}},
         {"sharp (-0.5)", {"--mip-bias", "-0.5"}},
         {"sharpest (-1.0)", {"--mip-bias", "-1.0"}}}},
@@ -1394,6 +1395,7 @@ SettingsPage::Tab classify_setting_row(const std::string& name) {
       name == "ray tracing" || name == "rt bounces" || name == "rt samples" || name == "rt denoiser" ||
       name == "graphics backend" ||
       name == "colour lut" || name == "lut strength" || name == "vrs shading" || name == "dynamic resolution" ||
+      name == "shader dump (debug)" ||
       name == "texture size" || name == "anisotropic filtering" || name == "texture detail (mip)" ||
       name == "model lod" || name == "draw distance" || name == "max lod (models & textures)" ||
       name == "vsync" || name == "frame rate" || name == "frame gen" ||
@@ -1839,7 +1841,7 @@ LiveSettings SettingsPage::live_settings() const {
   ls.window_size = pick_val("resolution");
   {
     const std::string pr = pick_val("preset");
-    ls.preset = pr.empty() ? "retail" : pr;
+    ls.preset = pr.empty() ? std::string(modern::GraphicsSettings::kDefaultPresetName) : pr;
   }
   {
     const std::string sh = pick_val("shadows");
@@ -1854,7 +1856,7 @@ LiveSettings SettingsPage::live_settings() const {
     const std::vector<std::string> toks = tokens();
     bool ssao_explicit = false, sscs_explicit = false, hex_explicit = false, vel_explicit = false;
     bool pcss_explicit = false, ssr_explicit = false, vol_explicit = false, detail_explicit = false;
-    bool msaa_explicit = false, aniso_explicit = false, lod_explicit = false, dist_explicit = false;
+    bool msaa_explicit = false, aniso_explicit = false, lod_explicit = false, dist_explicit = false, mip_explicit = false;
     for (size_t i = 0; i < toks.size(); ++i) {
       const std::string& t = toks[i];
       auto next_v = [&]() -> std::string { return (i + 1 < toks.size()) ? toks[++i] : std::string{}; };
@@ -1938,7 +1940,7 @@ LiveSettings SettingsPage::live_settings() const {
         else if (t == "--car-detail" || t == "--no-car-detail") detail_explicit = true;
         else if (t == "--msaa") msaa_explicit = true;
         else if (t == "--anisotropy") aniso_explicit = true;
-        else if (t == "--model-lod") lod_explicit = true;
+        else if (t == "--mip-bias") mip_explicit = true; else if (t == "--model-lod") lod_explicit = true;
         else if (t == "--draw-distance") dist_explicit = true;
         modern::apply_graphics_option(ls.graphics, toks, i);
       }
@@ -1946,7 +1948,7 @@ LiveSettings SettingsPage::live_settings() const {
     GraphicsPresetSpec pspec;
     if (!ls.preset.empty() && ls.preset != "custom" && resolve_graphics_preset(ls.preset, pspec)) {
       if (!msaa_explicit) ls.graphics.msaa = pspec.msaa;
-      if (!aniso_explicit) ls.graphics.anisotropy = pspec.anisotropy;
+      if (!aniso_explicit) ls.graphics.anisotropy = pspec.anisotropy; if (!mip_explicit) ls.graphics.mip_bias = pspec.mip_bias;
       if (!lod_explicit) ls.graphics.model_lod = pspec.model_lod;
       if (!dist_explicit) ls.graphics.draw_distance = pspec.draw_distance;
       if (!ssao_explicit) ls.graphics.ssao = pspec.gtao;
@@ -1981,11 +1983,9 @@ LiveSettings SettingsPage::live_settings() const {
       // so selecting Retail in-game stays locked at 120 FPS; native 1080p presets
       // (ultra/quality-30) still use scale = 0.
       const bool native_android_preset =
-          (ls.preset == "ultra" || ls.preset == "quality-30" || ls.preset == "quality_30" ||
-           ls.preset == "best-graphics" || ls.preset == "high" || ls.preset == "quality-60");
-      ls.graphics.render_height = 0u;
-      ls.graphics.scale = native_android_preset ? 0 : 1;
-      ls.graphics.base_540p = false;
+          (ls.preset == "ultra" || ls.preset == "quality-30" || ls.preset == "quality_30" || ls.preset == "best-graphics" || ls.preset == "high" || ls.preset == "quality-60");
+      const bool low_power_android_preset = ls.preset == "low-power" || ls.preset == "low_power" || ls.preset == "ultra-low-30" || ls.preset == "ultra-low";
+      ls.graphics.render_height = low_power_android_preset ? 360u : 0u; ls.graphics.scale = (native_android_preset || low_power_android_preset) ? 0 : 1; ls.graphics.base_540p = low_power_android_preset;
       if (ls.preset == "retail" || ls.preset == "original" || ls.preset == "default") {
         ls.graphics.vrs = true;
       }
@@ -2245,7 +2245,7 @@ void SettingsPage::sync_from_live(const LiveSettings& live) {
     if (g.render_height > 0u) {
       std::string sz;
       if (g.render_height == modern::kNativePhysicalHeight) sz = "native";
-      else if (g.render_height == 540u) sz = "960x540";
+      else if (g.render_height == 540u) sz = "960x540"; else if (g.render_height == 360u) sz = "640x360";
       else if (g.render_height == 720u) sz = "1280x720";
       else if (g.render_height == 1080u) sz = "1920x1080";
       else if (g.render_height == 1440u) sz = "2560x1440";
@@ -2346,7 +2346,7 @@ void SettingsPage::sync_from_live(const LiveSettings& live) {
   }
   set_by_num("lut strength", double(g.lut_strength), 100.0);
   set_by_label("vrs shading", g.vrs ? "on" : "off");
-  set_by_label("dynamic resolution", g.dynamic_resolution ? "on" : "off");
+  set_by_label("dynamic resolution", g.dynamic_resolution ? "on" : "off"); set_by_label("shader dump (debug)", g.shader_dump ? "on" : "off");
   set_by_val("texture size", g.texture_cap == modern::TextureCap::kFull ? "" : std::to_string(int(g.texture_cap)));
   set_by_val("vsync", g.vsync == modern::VSync::kMailbox
                           ? "mailbox"
@@ -2624,7 +2624,7 @@ void SettingsPage::apply_graphics_preset(std::string_view preset_name) {
     set_row_bool("motion blur", false, "on", "off");
     set_row_bool("depth of field", false, "on", "off");
 #ifdef __ANDROID__
-    set_row_val("resolution", "960x540");
+    set_row_val("resolution", "640x360");
 #endif
   } else if (pl == "performance-120" || pl == "performance_120" || pl == "odin-120") {
     set_row_val("texture size", "1024");

@@ -182,7 +182,7 @@ bool DriveConfig::parse(int argc, char** argv, int& exit_code) {
     }
     for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
   }
-  bool cli_vrs_explicit = false, cli_shadows_explicit = false, cli_bloom_explicit = false, cli_no_hud = false;
+  bool cli_vrs_explicit = false, cli_shadows_explicit = false, cli_bloom_explicit = false, cli_no_hud = false, cli_mip_bias_explicit = false;
   bool cli_size_explicit = false, cli_traffic_seed_explicit = false, cli_race_seed_explicit = false;
   for (size_t i = 0; i < args.size(); ++i) {
     const std::string a = args[i];
@@ -416,7 +416,7 @@ bool DriveConfig::parse(int argc, char** argv, int& exit_code) {
       cli_fpscap_explicit = false;
       cli_scale_explicit = false;
       cli_output_explicit = false;
-      cli_aniso_explicit = false;
+      cli_aniso_explicit = false; cli_mip_bias_explicit = false;
       cli_model_lod_explicit = false;
       cli_draw_dist_explicit = false;
       shadows_flag.clear();
@@ -755,6 +755,7 @@ bool DriveConfig::parse(int argc, char** argv, int& exit_code) {
       else if (a == "--aa") cli_aa_explicit = true;
       else if (a == "--texture-cap") cli_texcap_explicit = true;
       else if (a == "--anisotropy") { cli_aniso_explicit = true; preset_anisotropy = cli_graphics.anisotropy; }
+      else if (a == "--mip-bias") cli_mip_bias_explicit = true;
       else if (a == "--model-lod") cli_model_lod_explicit = true;
       else if (a == "--draw-distance") cli_draw_dist_explicit = true;
       else if (a == "--fps-cap") cli_fpscap_explicit = true;
@@ -827,10 +828,11 @@ bool DriveConfig::parse(int argc, char** argv, int& exit_code) {
   // Apply scalable Phase A + B SOTA defaults per graphics preset unless explicitly overridden via CLI/settings.
   // Both desktop and Android share resolve_graphics_preset() as the single source of truth.
 #ifdef __ANDROID__
-  // Default fresh Android installs (no explicit --preset, --msaa, or --shadows) to smooth-60.
+  // Default fresh Android installs (no explicit --preset, --msaa, or --shadows) to low-power
+  // (Poco F1 / SD845 tuning: 360p render, VRS, 512px textures, 30 fps cap, mip bias +1.0).
   if (!cli_preset_explicit && !cli_msaa_explicit && !cli_shadows_explicit &&
       (preset_name.empty() || preset_name == "retail")) {
-    preset_name = "smooth-60";
+    preset_name = "low-power";
   }
 #endif
   {
@@ -860,6 +862,7 @@ bool DriveConfig::parse(int argc, char** argv, int& exit_code) {
       if (!cli_ssr_explicit) cli_graphics.ssr = pspec.ssr;
       if (!cli_volfog_explicit) cli_graphics.volumetric_fog = pspec.volumetric_fog;
       if (!cli_cardetail_explicit) cli_graphics.car_detail = pspec.car_detail;
+      if (!cli_mip_bias_explicit) cli_graphics.mip_bias = pspec.mip_bias;
       if (!cli_fpscap_explicit && pspec.target_fps > 0) cli_graphics.fps_cap = pspec.target_fps;
     }
 #ifdef __ANDROID__
@@ -873,10 +876,7 @@ bool DriveConfig::parse(int argc, char** argv, int& exit_code) {
         if (!cli_aa_explicit) cli_graphics.aa = carview::modern::AaMode::kOff;
         if (!cli_vrs_explicit) cli_graphics.vrs = true;
         if (!cli_texcap_explicit) cli_graphics.texture_cap = carview::modern::TextureCap::k512;
-        if (!cli_scale_explicit) {
-          cli_graphics.scale = 1;
-          cli_graphics.base_540p = true;
-        }
+        if (!cli_scale_explicit) { cli_graphics.scale = 0; cli_graphics.base_540p = false; cli_graphics.render_height = 360u; }
         if (!cli_output_explicit) {
           cli_graphics.upscaler = carview::modern::Upscaler::kCas;
           cli_graphics.sharpening = 55.0f;

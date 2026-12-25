@@ -51,6 +51,7 @@ add_library(carview_render STATIC
   touch_controls.cpp
   render/modern_core.cpp
   render/modern_settings.cpp
+  render/shader_dump.cpp
   windows_perf_policy.cpp
   rt_logic.cpp
   rt_scene.cpp

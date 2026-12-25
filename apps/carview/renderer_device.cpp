@@ -28,6 +28,7 @@
 
 #include "fh1data/worker_pool.h"
 #include "platform_support.h"
+#include "render/shader_dump.h"
 #include "rhi/rhi.h"
 
 namespace carview {
@@ -1094,13 +1095,13 @@ bool Renderer::create_device(std::string& error) {
   info.ppEnabledExtensionNames = extensions.data();
   VK_TRY(vkCreateDevice(physical_, &info, nullptr, &device_), "vkCreateDevice");
   volkLoadDevice(device_);
+  install_shader_dump_hook();
   {
     std::vector<uint8_t> initial_cache;
     pipeline_cache_loaded_ = false;
     pipeline_cache_loaded_bytes_ = 0;
     const char* no_pc = std::getenv("SHIFT_NO_PIPELINE_CACHE");
-    const bool cache_disabled = no_pc && *no_pc == '1';
-    if (!cache_disabled && !options_.pipeline_cache_path.empty()) {
+    const bool cache_disabled = no_pc && *no_pc == '1'; if (!cache_disabled && !options_.pipeline_cache_path.empty()) {
       std::error_code ec;
       if (std::filesystem::is_regular_file(options_.pipeline_cache_path, ec)) {
         std::ifstream in(options_.pipeline_cache_path, std::ios::binary | std::ios::ate);
@@ -1120,8 +1121,7 @@ bool Renderer::create_device(std::string& error) {
       }
     }
     VkPipelineCacheCreateInfo pci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
-    pci.initialDataSize = initial_cache.size();
-    pci.pInitialData = initial_cache.empty() ? nullptr : initial_cache.data();
+    pci.initialDataSize = initial_cache.size(); pci.pInitialData = initial_cache.empty() ? nullptr : initial_cache.data();
     if (vkCreatePipelineCache(device_, &pci, nullptr, &pipeline_cache_) != VK_SUCCESS && !initial_cache.empty()) {
       pipeline_cache_loaded_ = false;
       pipeline_cache_loaded_bytes_ = 0;

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 #include "cutscene_runtime.h"
 #include "drive/rumble.h"
@@ -301,6 +302,13 @@ bool GameSession::init_gpu_and_ui(int& out_exit_code) {
   if (shift::rhi::try_parse_backend_kind(cfg->graphics_backend, parsed_backend)) {
     ropts.requested_backend = parsed_backend;
   }
+  // Persistent pipeline cache on Android (and desktop when SHIFT_PLAY_DIR is set).
+  if (ropts.pipeline_cache_path.empty()) {
+    const char* play_env = std::getenv("SHIFT_PLAY_DIR");
+    if (play_env && *play_env) ropts.pipeline_cache_path = fs::path(play_env) / "cache" / "vk_pipeline_cache.bin";
+  }
+  // Debug-only shader dump: off unless the --shader-dump setting token is present.
+  if (cfg->cli_graphics.shader_dump) setenv("SHIFT_SHADER_DUMP", "1", 1); else unsetenv("SHIFT_SHADER_DUMP");
   std::string err;
   if (!sys.renderer.init(ropts, err)) {
     std::fprintf(stderr, "carview(%s): GPU Renderer init failed: %s\n", game_id.c_str(), err.c_str());

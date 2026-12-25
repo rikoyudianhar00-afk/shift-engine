@@ -318,7 +318,7 @@ public class DriveActivity extends SDLActivity {
             Os.setenv("SHIFT_ANDROID_TMP_DIR", tmpDir.getAbsolutePath() + "/", true);
 
             String pref = "auto";
-            String preset = "smooth-60";
+            String preset = "low-power";
             File root = getFilesRoot();
             if (root != null) {
                 Map<String, String> settings = LauncherSettingsStore.readAll(
@@ -326,7 +326,7 @@ public class DriveActivity extends SDLActivity {
                 pref = LauncherSettingsStore.getOrDefault(
                         settings, LauncherSettingsStore.KEY_GPU_DRIVER, "auto");
                 preset = LauncherSettingsStore.getOrDefault(
-                        settings, LauncherSettingsStore.KEY_PRESET, "smooth-60");
+                        settings, LauncherSettingsStore.KEY_PRESET, "low-power");
             }
             Intent launch = getIntent();
             boolean explicitTuDebug = false;
@@ -415,10 +415,10 @@ public class DriveActivity extends SDLActivity {
                 }
             }
 
-            // In "auto" mode with no user-imported custom Turnip driver, prefer Qualcomm System
-            // Vulkan (hardware GMEM + LRZ delivers +36% higher FPS on 4x MSAA retail preset).
-            // Explicit "turnip" preference or a user-imported driver still activates Turnip.
-            if ("auto".equalsIgnoreCase(pref) && extSource == null) {
+            // Poco F1 / Adreno 630 tuning: "auto" now uses the bundled Mesa Turnip driver on
+            // Qualcomm Adreno GPUs (6xx/7xx) with automatic fallback to the system Vulkan driver
+            // on non-Adreno SoCs or if libadrenotools fails to load Turnip in Renderer::init().
+            if ("auto".equalsIgnoreCase(pref) && extSource == null && !isAdrenoDevice()) {
                 Os.setenv("SHIFT_ANDROID_GPU_DRIVER", "system", true);
                 return;
             }
@@ -445,6 +445,18 @@ public class DriveActivity extends SDLActivity {
                 Os.setenv("SHIFT_ANDROID_GPU_DRIVER", internalSo.getAbsolutePath(), true);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    // Qualcomm Adreno GPUs expose the KGSL 3D device node; other vendors do not.
+    private static boolean isAdrenoDevice() {
+        try {
+            if (new File("/sys/class/kgsl/kgsl-3d0").exists() || new File("/dev/kgsl-3d0").exists()) return true;
+            String hw = (Build.HARDWARE + " " + Build.BOARD + " " + Build.DEVICE + " " + Build.MANUFACTURER)
+                    .toLowerCase(java.util.Locale.ROOT);
+            return hw.contains("qcom") || hw.contains("qualcomm") || hw.contains("adreno");
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -536,11 +548,11 @@ public class DriveActivity extends SDLActivity {
         if (mRedirectingToSetup || getWindow() == null) return;
         try {
             File root = getFilesRoot();
-            String fpsCap = "display";
+            String fpsCap = "30";
             if (root != null) {
                 Map<String, String> settings = LauncherSettingsStore.readAll(
                         LauncherSettingsStore.settingsFile(root));
-                fpsCap = LauncherSettingsStore.getOrDefault(settings, LauncherSettingsStore.KEY_FPS_CAP, "display");
+                fpsCap = LauncherSettingsStore.getOrDefault(settings, LauncherSettingsStore.KEY_FPS_CAP, "30");
             }
             int desiredHz = 120;
             if ("30".equals(fpsCap) || "40".equals(fpsCap) || "60".equals(fpsCap)) {
