@@ -489,7 +489,7 @@ bool Renderer::create_instance(std::string& error) {
   VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
   app.pApplicationName = "carview";
   app.pEngineName = "shift-engine";
-  app.apiVersion = volkGetInstanceVersion() >= VK_API_VERSION_1_3 ? VK_API_VERSION_1_3 : VK_API_VERSION_1_1;
+  app.apiVersion = VK_API_VERSION_1_3;  // ask 1.3 even if the Android 10 loader reports 1.1; the driver gates its 1.3 entry points on this
   VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
   info.pApplicationInfo = &app;
   // Enable VK_KHR_portability_enumeration when offered (required for MoltenVK on macOS).
