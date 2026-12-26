@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
+#include <ucontext.h>
 #include <unistd.h>
 #include <unwind.h>
 
@@ -30,6 +31,47 @@ void shift_log_line(const char* line) {
   }
 }
 
+void shift_log_address(const char* tag, uintptr_t addr) {
+  char buf[256];
+  Dl_info dli{};
+  if (addr != 0 && dladdr(reinterpret_cast<void*>(addr), &dli) && dli.dli_fname) {
+    const auto off = static_cast<unsigned long long>(addr - reinterpret_cast<uintptr_t>(dli.dli_fbase));
+    std::snprintf(buf, sizeof buf, "[crash] %s %s+0x%llx", tag, dli.dli_fname, off);
+  } else {
+    std::snprintf(buf, sizeof buf, "[crash] %s 0x%llx", tag, static_cast<unsigned long long>(addr));
+  }
+  shift_log_line(buf);
+}
+
+// Walks the crashing thread's register state (ucontext) and its frame-pointer
+// chain. _Unwind_Backtrace starts inside this handler and cannot cross the
+// signal frame on Android, so the interrupted PC/LR and saved frame pointers
+// are the only usable stack.
+void shift_log_crash_context(void* ucv) {
+  auto* uc = static_cast<ucontext_t*>(ucv);
+  if (!uc) return;
+  const uintptr_t pc = uc->uc_mcontext.pc;
+  const uintptr_t lr = uc->uc_mcontext.regs[30];
+  const uintptr_t fp = uc->uc_mcontext.regs[29];
+  const uintptr_t sp = uc->uc_mcontext.sp;
+  shift_log_address("pc", pc);
+  shift_log_address("lr", lr);
+  shift_log_address("fp", fp);
+  shift_log_address("sp", sp);
+  uintptr_t frame = fp;
+  for (int i = 0; i < 24 && frame != 0; ++i) {
+    if ((frame & 7u) != 0 || frame < sp || frame - sp > (16u << 20)) break;
+    const uintptr_t next_fp = *reinterpret_cast<const uintptr_t*>(frame);
+    const uintptr_t ret = *reinterpret_cast<const uintptr_t*>(frame + 8);
+    if (ret == 0) break;
+    char tag[16];
+    std::snprintf(tag, sizeof tag, "fp#%d", i);
+    shift_log_address(tag, ret);
+    if (next_fp <= frame) break;
+    frame = next_fp;
+  }
+}
+
 struct CrashUnwindState {
   void* frames[32];
   int count = 0;
@@ -43,22 +85,17 @@ _Unwind_Reason_Code crash_unwind_cb(_Unwind_Context* ctx, void* arg) {
   return _URC_NO_REASON;
 }
 
-void shift_crash_signal_handler(int sig, siginfo_t* info, void* /*uc*/) {
+void shift_crash_signal_handler(int sig, siginfo_t* info, void* ucv) {
   char buf[256];
   std::snprintf(buf, sizeof buf, "[crash] fatal signal %d at address %p", sig, info ? info->si_addr : nullptr);
   shift_log_line(buf);
+  shift_log_crash_context(ucv);
   CrashUnwindState state;
   _Unwind_Backtrace(crash_unwind_cb, &state);
   for (int i = 0; i < state.count; ++i) {
-    Dl_info dli{};
-    const auto addr = reinterpret_cast<unsigned long long>(state.frames[i]);
-    if (dladdr(state.frames[i], &dli) && dli.dli_fname) {
-      const auto off = addr - reinterpret_cast<unsigned long long>(dli.dli_fbase);
-      std::snprintf(buf, sizeof buf, "[crash] #%d %s+0x%llx", i, dli.dli_fname, off);
-    } else {
-      std::snprintf(buf, sizeof buf, "[crash] #%d 0x%llx", i, addr);
-    }
-    shift_log_line(buf);
+    char tag[16];
+    std::snprintf(tag, sizeof tag, "u#%d", i);
+    shift_log_address(tag, reinterpret_cast<uintptr_t>(state.frames[i]));
   }
   signal(sig, SIG_DFL);
   raise(sig);

@@ -405,6 +405,14 @@ else()
   endif()
 endif()
 target_link_libraries(carview PRIVATE carview_render carview_hud carview_audio carview_fmv carview_shell shift_core shift_vfs shift_catalog shift_ui shift_game_fh1 shift_game_fh1_gameplay shift_game_fh2 shift_game_fm3 shift_game_fm4 shift_game_demo_arcade shift_drive shift_world shift_audio shift_traffic shift_freeroam shift_race shift_cutscene shift_profile shift_garage shift_stb shift_sqlite3)
+# Android crash logs walk frame pointers (android_log_bridge.cpp), so keep them.
+if(ANDROID)
+  foreach(_t carview carview_render carview_hud carview_audio carview_fmv carview_shell)
+    if(TARGET ${_t})
+      target_compile_options(${_t} PRIVATE -fno-omit-frame-pointer)
+    endif()
+  endforeach()
+endif()
 if(EXISTS "${PROJECT_SOURCE_DIR}/config/gamecontrollerdb.txt" AND NOT (ANDROID AND NOT SHIFT_ANDROID_EXECUTABLE))
   add_custom_command(TARGET carview POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
