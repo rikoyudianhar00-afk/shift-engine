@@ -584,6 +584,26 @@ Android 10, API 29, arm64, 6-8 GB RAM) and changes only Android defaults:
   repo (`hiz_gen_r32.comp.spv`, `post_composite.vert.spv`) so the Android
   build no longer fails before compiling.
 
+### Poco F1 follow-up (v0.3.4)
+
+- **Driver import fixed**: `SetupActivity.getDriversDir()` now writes to the
+  active title's state folder (`getStateDir()/drivers`), the same folder the
+  native inspector and `DriveActivity` read. Imports copy the SAF stream to a
+  cache file first (non-seekable `content://` descriptors failed before) and
+  report success/failure with a Toast plus the live driver status line.
+- **System Vulkan is 1.1 on Android 10**: `Renderer::pick_device()` requires
+  Vulkan 1.3 with dynamic rendering and synchronization2, so Snapdragon 845 on
+  Android 10 must use Turnip. `Auto` therefore keeps bundled Turnip on Adreno;
+  `TU_DEBUG=sysmem` is no longer forced (GEM/mem default is the tested a6xx
+  path and fits Adreno 630 bandwidth better).
+- **Graphics settings in the launcher**: Play and Settings tabs now have
+  **Graphics Preset** and **Render Resolution** selectors that write `preset`
+  and `size` to `settings.txt`. In-game they remain under Pause -> Engine
+  Settings -> Display (and OPTIONS -> Engine Settings in FH1 menus).
+- **Diagnostics**: the Android log bridge mirrors native output to
+  `<files>/logs/game.log` and records fatal signals; Settings -> **Show Last
+  Game Log** opens it.
+
 Performance on SD845 / Adreno 630 is **not measured** and not guaranteed; the
 engine has only been benchmarked on Adreno 740 hardware.
 

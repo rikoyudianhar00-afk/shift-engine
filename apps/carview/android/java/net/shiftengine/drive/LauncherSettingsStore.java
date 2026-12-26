@@ -23,6 +23,7 @@ import java.util.Map;
 
 public final class LauncherSettingsStore {
     public static final String KEY_PRESET = "preset";
+    public static final String KEY_RESOLUTION = "size";
     public static final String KEY_TOUCH_CONTROLS = "touch-controls";
     public static final String KEY_TOUCH_STEER = "touch-steer";
     public static final String KEY_FPS_CAP = "fps-cap";
@@ -34,6 +35,14 @@ public final class LauncherSettingsStore {
     };
     public static final String[] PRESET_VALUES = {
             "low-power", "performance-120", "smooth-60", "quality-30", "ultra"
+    };
+
+    public static final String[] RESOLUTION_LABELS = {
+            "Preset default", "360p (640x360)", "540p (960x540)", "720p (1280x720)",
+            "1080p (1920x1080)", "Native"
+    };
+    public static final String[] RESOLUTION_VALUES = {
+            "", "640x360", "960x540", "1280x720", "1920x1080", "native"
     };
 
     public static final String[] TOUCH_LABELS = { "Auto", "On", "Off" };

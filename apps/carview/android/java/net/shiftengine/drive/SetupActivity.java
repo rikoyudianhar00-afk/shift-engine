@@ -7,6 +7,7 @@
 package net.shiftengine.drive;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
@@ -41,6 +42,8 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -49,12 +52,19 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.text.NumberFormat;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -172,6 +182,11 @@ public class SetupActivity extends Activity {
     private SegmentedControl mPlayTouchSeg;
     private SegmentedControl mPlaySteerSeg;
     private SegmentedControl mPlayFpsSeg;
+    private SpinnerControl mPlayPresetSpinner;
+    private SpinnerControl mPlayResolutionSpinner;
+    private SpinnerControl mSetPresetSpinner;
+    private SpinnerControl mSetResolutionSpinner;
+    private final Map<Spinner, SpinnerControl> mSpinnerControls = new HashMap<>();
 
     private List<LauncherSettingsStore.StorageOption> mStorageOptions = new ArrayList<>();
     private SegmentedControl mSetupStorageSeg;
@@ -232,6 +247,7 @@ public class SetupActivity extends Activity {
     private TextView mTurnipStatusText;
     private TextView mTurnipPathText;
     private Button mBtnImportTurnip;
+    private Button mBtnShowGameLog;
 
     private final SetupBridge.ProgressListener mBridgeListener = new SetupBridge.ProgressListener() {
         @Override
@@ -252,6 +268,17 @@ public class SetupActivity extends Activity {
 
         SegmentedControl(Button[] buttons, String[] values) {
             this.buttons = buttons;
+            this.values = values;
+        }
+    }
+
+    private static final class SpinnerControl {
+        final Spinner spinner;
+        final String[] values;
+        int index = 0;
+
+        SpinnerControl(Spinner spinner, String[] values) {
+            this.spinner = spinner;
             this.values = values;
         }
     }
@@ -474,7 +501,7 @@ public class SetupActivity extends Activity {
     }
 
     private File getDriversDir() {
-        return new File(new File(getFilesRoot(), "state"), "drivers");
+        return new File(getStateDir(), "drivers");
     }
 
     private File getSettingsFile() {
@@ -532,10 +559,87 @@ public class SetupActivity extends Activity {
     }
 
     private void updateSetting(String key, String value) {
-        mSettings.put(key, value);
+        if (value == null || value.isEmpty()) {
+            mSettings.remove(key);
+        } else {
+            mSettings.put(key, value);
+        }
         LauncherSettingsStore.writeAll(getSettingsFile(), mSettings);
         syncSettingsControls();
         updateDriverSummaryText();
+    }
+
+    private SpinnerControl addSpinnerSettingRow(
+            LinearLayout parent, String label, String[] labels, String[] values, OnSegmentSelected onSelected) {
+        TextView lbl = new TextView(this);
+        lbl.setText(label);
+        lbl.setTextColor(COL_TEXT_SECONDARY);
+        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        lbl.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        llp.topMargin = dp(6);
+        llp.bottomMargin = dp(5);
+        lbl.setLayoutParams(llp);
+        parent.addView(lbl);
+
+        Spinner sp = new Spinner(this);
+        sp.setBackground(makeCardDrawable(COL_INSET, COL_BORDER, 9));
+        ArrayAdapter<String> ad = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, labels) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parentV) {
+                View v = super.getView(position, convertView, parentV);
+                if (v instanceof TextView) {
+                    TextView tv = (TextView) v;
+                    tv.setTextColor(COL_TEXT_PRIMARY);
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                    tv.setPadding(dp(10), dp(8), dp(10), dp(8));
+                }
+                return v;
+            }
+
+            @Override
+            public View getDropDownView(int position, View convertView, ViewGroup parentV) {
+                View v = super.getDropDownView(position, convertView, parentV);
+                if (v instanceof TextView) {
+                    TextView tv = (TextView) v;
+                    tv.setTextColor(Color.BLACK);
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                    tv.setPadding(dp(12), dp(10), dp(12), dp(10));
+                }
+                return v;
+            }
+        };
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sp.setAdapter(ad);
+        sp.setSelection(0);
+        LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        splp.bottomMargin = dp(6);
+        sp.setLayoutParams(splp);
+        final SpinnerControl ctl = new SpinnerControl(sp, values);
+        mSpinnerControls.put(sp, ctl);
+        sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parentV, View view, int position, long id) {
+                if (position == ctl.index) return;
+                ctl.index = position;
+                if (onSelected != null) onSelected.onSelected(position, values[position]);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parentV) {
+            }
+        });
+        parent.addView(sp);
+        return ctl;
+    }
+
+    private void setSpinnerIndex(SpinnerControl sc, int index) {
+        if (sc == null || sc.spinner == null) return;
+        int clamped = Math.max(0, Math.min(index, sc.values.length - 1));
+        sc.index = clamped;
+        sc.spinner.setSelection(clamped, false);
     }
 
     private int dp(int v) {
@@ -1108,47 +1212,54 @@ public class SetupActivity extends Activity {
 
         chrome.addView(topBar);
 
-        // Scrollable Segmented Tab Bar
-        HorizontalScrollView hsv = new HorizontalScrollView(this);
-        hsv.setHorizontalScrollBarEnabled(false);
-        LinearLayout tabRow = makeHRow();
-        tabRow.setBackground(makeCardDrawable(COL_INSET, COL_BORDER, 10));
-        tabRow.setPadding(dp(4), dp(4), dp(4), dp(4));
+        // Always-visible 2 x 3 tab grid so all six tabs fit any phone width.
+        for (int rowIdx = 0; rowIdx < 2; ++rowIdx) {
+            LinearLayout tabRow = makeHRow();
+            tabRow.setBackground(makeCardDrawable(COL_INSET, COL_BORDER, 10));
+            tabRow.setPadding(dp(4), dp(4), dp(4), dp(4));
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (rowIdx > 0) rowLp.topMargin = dp(6);
+            tabRow.setLayoutParams(rowLp);
+            for (int col = 0; col < 3; ++col) {
+                final int i = rowIdx * 3 + col;
+                if (i >= TAB_NAMES.length) break;
+                final int tabIdx = i;
+                LinearLayout tab = new LinearLayout(this);
+                tab.setOrientation(LinearLayout.VERTICAL);
+                tab.setGravity(Gravity.CENTER);
+                tab.setFocusable(true);
+                tab.setFocusableInTouchMode(false);
+                tab.setClickable(true);
+                tab.setPadding(dp(6), dp(7), dp(6), dp(6));
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col > 0) tlp.leftMargin = dp(4);
+                tab.setLayoutParams(tlp);
 
-        for (int i = 0; i < TAB_NAMES.length; ++i) {
-            final int tabIdx = i;
-            LinearLayout tab = new LinearLayout(this);
-            tab.setOrientation(LinearLayout.VERTICAL);
-            tab.setGravity(Gravity.CENTER);
-            tab.setFocusable(true);
-            tab.setFocusableInTouchMode(false);
-            tab.setClickable(true);
-            tab.setPadding(dp(12), dp(7), dp(12), dp(6));
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) tlp.leftMargin = dp(4);
-            tab.setLayoutParams(tlp);
+                TextView tv = new TextView(this);
+                tv.setText(TAB_NAMES[i]);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                tv.setTypeface(Typeface.DEFAULT_BOLD);
+                tv.setGravity(Gravity.CENTER);
+                tv.setSingleLine(true);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+                tab.addView(tv);
 
-            TextView tv = new TextView(this);
-            tv.setText(TAB_NAMES[i]);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            tv.setTypeface(Typeface.DEFAULT_BOLD);
-            tab.addView(tv);
+                View underline = new View(this);
+                LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(dp(22), dp(2));
+                ulp.topMargin = dp(3);
+                underline.setLayoutParams(ulp);
+                tab.addView(underline);
 
-            View underline = new View(this);
-            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(dp(22), dp(2));
-            ulp.topMargin = dp(3);
-            underline.setLayoutParams(ulp);
-            tab.addView(underline);
-
-            tab.setOnClickListener(v -> selectTab(tabIdx));
-            mNavTabViews.add(tab);
-            mNavTabIndicators.add(underline);
-            mNavTabLabels.add(tv);
-            tabRow.addView(tab);
+                tab.setOnClickListener(v -> selectTab(tabIdx));
+                mNavTabViews.add(tab);
+                mNavTabIndicators.add(underline);
+                mNavTabLabels.add(tv);
+                tabRow.addView(tab);
+            }
+            chrome.addView(tabRow);
         }
-        hsv.addView(tabRow);
-        chrome.addView(hsv);
         return chrome;
     }
 
@@ -1270,9 +1381,17 @@ public class SetupActivity extends Activity {
 
         // Quick Controls & Display Card
         LinearLayout quickCard = makeCard(
-                "Quick Controls & Display",
-                "Changes save immediately to settings.txt (configure graphics preset live in-game).");
+                "Graphics & Controls",
+                "Saved to settings.txt and applied when you press PLAY. In-game: Pause -> Engine Settings -> Display.");
 
+        mPlayPresetSpinner = addSpinnerSettingRow(
+                quickCard, "Graphics Preset",
+                LauncherSettingsStore.PRESET_LABELS, LauncherSettingsStore.PRESET_VALUES,
+                (i, val) -> updateSetting(LauncherSettingsStore.KEY_PRESET, val));
+        mPlayResolutionSpinner = addSpinnerSettingRow(
+                quickCard, "Render Resolution",
+                LauncherSettingsStore.RESOLUTION_LABELS, LauncherSettingsStore.RESOLUTION_VALUES,
+                (i, val) -> updateSetting(LauncherSettingsStore.KEY_RESOLUTION, val));
         mPlayTouchSeg = addSegmentedSettingRow(
                 quickCard, "Touch Controls",
                 LauncherSettingsStore.TOUCH_LABELS, LauncherSettingsStore.TOUCH_VALUES,
@@ -1697,9 +1816,17 @@ public class SetupActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout gfxCard = makeCard(
-                "Display & Controls Settings",
-                "Synced directly with settings.txt (configure graphics preset live inside Options -> Video).");
+                "Graphics & Display Settings",
+                "Saved to settings.txt and applied on next PLAY. Preset, resolution, VSync and FPS cap also work live in-game under Pause -> Engine Settings -> Display.");
 
+        mSetPresetSpinner = addSpinnerSettingRow(
+                gfxCard, "Graphics Preset",
+                LauncherSettingsStore.PRESET_LABELS, LauncherSettingsStore.PRESET_VALUES,
+                (i, val) -> updateSetting(LauncherSettingsStore.KEY_PRESET, val));
+        mSetResolutionSpinner = addSpinnerSettingRow(
+                gfxCard, "Render Resolution",
+                LauncherSettingsStore.RESOLUTION_LABELS, LauncherSettingsStore.RESOLUTION_VALUES,
+                (i, val) -> updateSetting(LauncherSettingsStore.KEY_RESOLUTION, val));
         mSetVsyncSeg = addSegmentedSettingRow(
                 gfxCard, "VSync Present Mode",
                 LauncherSettingsStore.VSYNC_LABELS, LauncherSettingsStore.VSYNC_VALUES,
@@ -1742,7 +1869,7 @@ public class SetupActivity extends Activity {
         // Custom Vulkan Driver (Mesa Turnip) Card
         LinearLayout gpuCard = makeCard(
                 "Custom Vulkan Driver (Mesa Turnip)",
-                "Bundled Mesa Turnip is the default on Qualcomm Adreno (system Vulkan is the fallback). Import a custom libvulkan_freedreno.so or .zip into state/drivers/turnip/ to override.");
+                "Bundled Mesa Turnip is used automatically on Qualcomm Adreno (Android 10 system Vulkan is only 1.1; Shift Engine needs Vulkan 1.3). Import a custom libvulkan_freedreno.so or .zip to override it.");
 
         mTurnipStatusText = new TextView(this);
         mTurnipStatusText.setText("Active Vulkan driver: System default");
@@ -1764,6 +1891,8 @@ public class SetupActivity extends Activity {
 
         mBtnImportTurnip = makeSecondaryButton("Import Turnip .so / .zip", v -> openTurnipPicker());
         gpuCard.addView(mBtnImportTurnip);
+        mBtnShowGameLog = makeSecondaryButton("Show Last Game Log", v -> showGameLogDialog());
+        gpuCard.addView(mBtnShowGameLog);
         col.addView(gpuCard);
 
         return col;
@@ -1775,6 +1904,15 @@ public class SetupActivity extends Activity {
         String fps = LauncherSettingsStore.getOrDefault(mSettings, LauncherSettingsStore.KEY_FPS_CAP, "30");
         String vsync = LauncherSettingsStore.getOrDefault(mSettings, LauncherSettingsStore.KEY_VSYNC, "fifo");
         String drv = LauncherSettingsStore.getOrDefault(mSettings, LauncherSettingsStore.KEY_GPU_DRIVER, "auto");
+        String preset = LauncherSettingsStore.getOrDefault(mSettings, LauncherSettingsStore.KEY_PRESET, "low-power");
+        String resolution = mSettings.get(LauncherSettingsStore.KEY_RESOLUTION);
+
+        int presetIdx = LauncherSettingsStore.indexOfValue(LauncherSettingsStore.PRESET_VALUES, preset, 0);
+        int resIdx = LauncherSettingsStore.indexOfValue(LauncherSettingsStore.RESOLUTION_VALUES, resolution, 0);
+        setSpinnerIndex(mPlayPresetSpinner, presetIdx);
+        setSpinnerIndex(mSetPresetSpinner, presetIdx);
+        setSpinnerIndex(mPlayResolutionSpinner, resIdx);
+        setSpinnerIndex(mSetResolutionSpinner, resIdx);
 
         int touchIdx = LauncherSettingsStore.indexOfValue(LauncherSettingsStore.TOUCH_VALUES, touch, 0);
         int steerIdx = LauncherSettingsStore.indexOfValue(LauncherSettingsStore.STEER_VALUES, steer, 0);
@@ -2338,28 +2476,95 @@ public class SetupActivity extends Activity {
         if (!mBusy.compareAndSet(false, true)) return;
         setBusyState(true);
         mExecutor.execute(() -> {
+            File tmp = null;
             try {
                 String name = queryDisplayName(uri);
-                ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r");
-                if (pfd == null) {
-                    appendSetupLog("Cannot open driver file: " + name);
-                    return;
+                tmp = File.createTempFile("turnip-import", ".bin", getCacheDir());
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     FileOutputStream out = new FileOutputStream(tmp)) {
+                    if (in == null) throw new IllegalStateException("cannot open selected driver file");
+                    byte[] buf = new byte[131072];
+                    int n;
+                    long total = 0L;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > 256L * 1024L * 1024L) {
+                            throw new IllegalStateException("driver file is larger than 256 MB");
+                        }
+                        out.write(buf, 0, n);
+                    }
+                    out.flush();
                 }
-                int fd = pfd.detachFd();
-                String json = SetupBridge.nativeInstallTurnipFd(fd, name, getDriversDir().getAbsolutePath());
+                ParcelFileDescriptor pfd = ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY);
+                String json;
+                try {
+                    int fd = pfd.detachFd();
+                    json = SetupBridge.nativeInstallTurnipFd(fd, name, getDriversDir().getAbsolutePath());
+                } finally {
+                    try {
+                        pfd.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
                 JSONObject obj = new JSONObject(json);
                 if (obj.optBoolean("ok", false)) {
-                    appendSetupLog("Installed Turnip driver: " + obj.optString("driver_name", name));
+                    String drvName = obj.optString("driver_name", name);
+                    String drvPath = obj.optString("driver_path", "");
+                    mHasTurnip = true;
+                    mTurnipPath = drvPath;
+                    appendSetupLog("Installed Turnip driver: " + drvName + " -> " + drvPath);
+                    runOnUiThread(() -> {
+                        updateDriverSummaryText();
+                        Toast.makeText(SetupActivity.this, "Turnip driver imported: " + drvName, Toast.LENGTH_LONG).show();
+                    });
                 } else {
-                    appendSetupLog("Turnip import error: " + obj.optString("error", "Driver import failed"));
+                    String err = obj.optString("error", "Driver import failed");
+                    appendSetupLog("Turnip import error: " + err);
+                    runOnUiThread(() -> Toast.makeText(SetupActivity.this,
+                            "Driver import failed: " + err, Toast.LENGTH_LONG).show());
                 }
             } catch (Throwable t) {
-                appendSetupLog("Turnip import error: " + t.getMessage());
+                String err = String.valueOf(t.getMessage());
+                appendSetupLog("Turnip import error: " + err);
+                runOnUiThread(() -> Toast.makeText(SetupActivity.this,
+                        "Driver import failed: " + err, Toast.LENGTH_LONG).show());
             } finally {
+                if (tmp != null) tmp.delete();
                 setBusyState(false);
                 refreshAllAsync();
             }
         });
+    }
+
+    private void showGameLogDialog() {
+        File logFile = new File(new File(getFilesRoot(), "logs"), "game.log");
+        StringBuilder sb = new StringBuilder();
+        if (logFile.isFile()) {
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(new FileInputStream(logFile), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line).append('\n');
+            } catch (Throwable t) {
+                sb.append("Cannot read log: ").append(t.getMessage());
+            }
+        } else {
+            sb.append("No game log yet. Press PLAY once, then open this again.");
+        }
+        String full = sb.toString();
+        if (full.length() > 12000) full = full.substring(full.length() - 12000);
+        TextView tv = new TextView(this);
+        tv.setText(full);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(14), dp(10), dp(14), dp(10));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("Last game log")
+                .setView(sv)
+                .setPositiveButton("Close", null)
+                .show();
     }
 
     // ---- Save Management Tasks ----------------------------------------------

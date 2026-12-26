@@ -279,6 +279,9 @@ public class DriveActivity extends SDLActivity {
                 if (titleConfig != null) titleConfig.mkdirs();
                 File settingsFile = LauncherSettingsStore.settingsFile(root);
                 Os.setenv("SHIFT_SETTINGS", settingsFile.getAbsolutePath(), true);
+                File logDir = new File(root, "logs");
+                logDir.mkdirs();
+                Os.setenv("SHIFT_LOG_FILE", new File(logDir, "game.log").getAbsolutePath(), true);
             }
             if (savesRoot != null) {
                 savesRoot.mkdirs();
@@ -415,22 +418,17 @@ public class DriveActivity extends SDLActivity {
                 }
             }
 
-            // Poco F1 / Adreno 630 tuning: "auto" now uses the bundled Mesa Turnip driver on
+            // Poco F1 / Adreno 630 tuning: "auto" uses the bundled Mesa Turnip driver on
             // Qualcomm Adreno GPUs (6xx/7xx) with automatic fallback to the system Vulkan driver
             // on non-Adreno SoCs or if libadrenotools fails to load Turnip in Renderer::init().
+            // Android 10 system Vulkan on Snapdragon 845 is only 1.1, so Turnip is required there.
             if ("auto".equalsIgnoreCase(pref) && extSource == null && !isAdrenoDevice()) {
                 Os.setenv("SHIFT_ANDROID_GPU_DRIVER", "system", true);
                 return;
             }
 
-            // Direct/sysmem rendering on Adreno 7xx avoids Turnip's GMEM binning pass and
-            // per-tile command replay across high-draw-count open-world driving scenes.
-            if (!explicitTuDebug) {
-                String existingTu = Os.getenv("TU_DEBUG");
-                if (existingTu == null || existingTu.isEmpty()) {
-                    Os.setenv("TU_DEBUG", "sysmem", true);
-                }
-            }
+            // Keep Turnip's default GMEM (tiled) renderer unless the user explicitly passes
+            // TU_DEBUG: it is the most-tested path on Adreno 6xx and faster on low-bandwidth SoCs.
 
             boolean staged = false;
             if (extSource != null && extSource.isFile()) {
@@ -449,6 +447,7 @@ public class DriveActivity extends SDLActivity {
     }
 
     // Qualcomm Adreno GPUs expose the KGSL 3D device node; other vendors do not.
+    @SuppressWarnings("unused")
     private static boolean isAdrenoDevice() {
         try {
             if (new File("/sys/class/kgsl/kgsl-3d0").exists() || new File("/dev/kgsl-3d0").exists()) return true;

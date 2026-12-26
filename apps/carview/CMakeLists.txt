@@ -221,6 +221,7 @@ target_link_libraries(carview_shell PUBLIC shift_core shift_drive shift_race shi
 
 set(carview_sources
   main.cpp
+  android_log_bridge.cpp
   car_model.cpp
   hud.cpp
   reference.cpp
