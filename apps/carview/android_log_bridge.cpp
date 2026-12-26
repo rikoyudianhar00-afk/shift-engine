@@ -8,10 +8,12 @@
 
 #ifdef __ANDROID__
 #include <android/log.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
 #include <unistd.h>
+#include <unwind.h>
 
 namespace {
 
@@ -28,10 +30,36 @@ void shift_log_line(const char* line) {
   }
 }
 
+struct CrashUnwindState {
+  void* frames[32];
+  int count = 0;
+};
+
+_Unwind_Reason_Code crash_unwind_cb(_Unwind_Context* ctx, void* arg) {
+  auto* state = static_cast<CrashUnwindState*>(arg);
+  if (state->count >= 32) return _URC_END_OF_STACK;
+  const uintptr_t ip = _Unwind_GetIP(ctx);
+  if (ip != 0) state->frames[state->count++] = reinterpret_cast<void*>(ip);
+  return _URC_NO_REASON;
+}
+
 void shift_crash_signal_handler(int sig, siginfo_t* info, void* /*uc*/) {
-  char buf[160];
+  char buf[256];
   std::snprintf(buf, sizeof buf, "[crash] fatal signal %d at address %p", sig, info ? info->si_addr : nullptr);
   shift_log_line(buf);
+  CrashUnwindState state;
+  _Unwind_Backtrace(crash_unwind_cb, &state);
+  for (int i = 0; i < state.count; ++i) {
+    Dl_info dli{};
+    const auto addr = reinterpret_cast<unsigned long long>(state.frames[i]);
+    if (dladdr(state.frames[i], &dli) && dli.dli_fname) {
+      const auto off = addr - reinterpret_cast<unsigned long long>(dli.dli_fbase);
+      std::snprintf(buf, sizeof buf, "[crash] #%d %s+0x%llx", i, dli.dli_fname, off);
+    } else {
+      std::snprintf(buf, sizeof buf, "[crash] #%d 0x%llx", i, addr);
+    }
+    shift_log_line(buf);
+  }
   signal(sig, SIG_DFL);
   raise(sig);
 }
